@@ -353,3 +353,8 @@
 
 [ ] Guard or stride the 65,535 * 1024 (~64 MiB/uint8 row) gridDim.y ceiling
     in ignition/components/state.py row kernels.
+
+[ ] Load and serve a previously exported DeepSeek Engram core under flare run
+    after the generalized Engram table width and 3-gram/4-gram hash validation
+    changes in helios/src/runtime_core/engram.rs to complete runtime-core
+    backward-compatibility qualification beyond unit tests.

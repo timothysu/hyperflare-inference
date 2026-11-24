@@ -114,12 +114,13 @@ class EngramInputs:
     interval: int
 
     @classmethod
-    def allocate(cls, tokens, device, *, timings, interval=0, heads=24, world=None):
-        _validate_staged_heads(heads, world=world)
+    def allocate(cls, tokens, device, *, timings, interval=0, heads=24, world=None, row_bytes=256, scale_bytes=8):
+        if not (type(heads) is int and heads == 16 and world in (None, 1)):
+            _validate_staged_heads(heads, world=world)
         ready = torch.cuda.Event(external=True)
         ready.record(torch.cuda.current_stream(device))
-        return cls(torch.zeros((tokens * heads, 256), dtype=torch.uint8, device=device),
-                   torch.zeros((tokens * heads, 8), dtype=torch.uint8, device=device),
+        return cls(torch.zeros((tokens * heads, row_bytes), dtype=torch.uint8, device=device),
+                   torch.zeros((tokens * heads, scale_bytes), dtype=torch.uint8, device=device),
                    torch.full((tokens, heads), -1, dtype=torch.int64, device=device), ready, timings, interval)
 
     def buffers(self, layer):
