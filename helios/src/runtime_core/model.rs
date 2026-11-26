@@ -23,6 +23,7 @@ pub struct NativeModel {
     _core_files: Vec<std::sync::Arc<std::fs::File>>,
     pub(super) server_config: serde_json::Value,
     engram: Vec<(std::sync::Arc<crate::engram::Shared>, usize)>,
+    grammar_exchange: Option<std::sync::Arc<crate::grammar_exchange::Shared>>,
     pub(super) offload: flare_selene::offload::Startup,
     gpu_codec_cubins: Vec<std::sync::Arc<Vec<u8>>>,
     cluster: Option<ClusterRank>,
@@ -657,6 +658,7 @@ impl NativeModel {
             ranks: Vec::new(),
             server_config,
             engram: Vec::new(),
+            grammar_exchange: None,
             offload: Default::default(),
             gpu_codec_cubins,
             cluster,
@@ -914,6 +916,35 @@ impl NativeModel {
                 &initial,
                 embedding_host_bytes,
             )?;
+            if model.cluster.is_none()
+                && model
+                    .ranks
+                    .iter()
+                    .all(|rank| rank.events.contains_key(crate::grammar_exchange::EVENT_NAME))
+            {
+                let rank0_manifest = model.ranks[0].execution_manifest()?;
+                if let Some(geometry) =
+                    crate::grammar_exchange::detect_geometry(&rank0_manifest, prepared.vocabulary)?
+                {
+                    for rank in model.ranks.iter().skip(1) {
+                        let other = crate::grammar_exchange::detect_geometry(
+                            &rank.execution_manifest()?,
+                            prepared.vocabulary,
+                        )?;
+                        if other != Some(geometry) {
+                            return Err(invalid(
+                                "grammar exchange geometry differs across local tensor-parallel ranks",
+                            ));
+                        }
+                    }
+                    model.grammar_exchange = Some(crate::grammar_exchange::Shared::new(
+                        geometry,
+                        model.ranks.len(),
+                        model.ranks[0].context as usize,
+                        devices[0],
+                    )?);
+                }
+            }
             model.prepare_offload(options, progress, active, planned_offload_host)?;
         }
         Ok(model)
@@ -1046,6 +1077,18 @@ impl NativeModel {
                         events,
                     });
                 }
+                if let Some(shared) = &self.grammar_exchange {
+                    let event = rank
+                        .events
+                        .get(crate::grammar_exchange::EVENT_NAME)
+                        .map(|event| *event as usize)
+                        .ok_or_else(|| invalid("grammar exchange readiness event missing"))?;
+                    manifest.grammar_exchange = Some(crate::grammar_exchange::Binding {
+                        shared: shared.clone(),
+                        rank: index,
+                        event,
+                    });
+                }
                 Ok(manifest)
             })
             .collect()
@@ -1085,22 +1128,26 @@ impl Drop for NativeModel {
         for rank in self.ranks.iter_mut().rev() {
             all_drained &= rank.release_execution_resources();
         }
-        // Phase 2: once every rank drained, tear down host offload and Engram resources while
-        // primary and green contexts remain live, then destroy green contexts, release shared
-        // VA reservations, and destroy CUDA contexts (rank zero last). If any rank failed drain,
-        // retain offload, Engram, and remaining contexts until process exit.
+        // Phase 2: once every rank drained, tear down host offload, Engram, and grammar
+        // exchange resources while primary and green contexts remain live, then destroy green
+        // contexts, release shared VA reservations, and destroy CUDA contexts (rank zero last).
+        // If any rank failed drain, retain offload, Engram, grammar exchange, and remaining
+        // contexts until process exit.
         if all_drained {
             self.offload.reset();
             self.engram.clear();
+            self.grammar_exchange = None;
             while let Some(mut rank) = self.ranks.pop() {
                 rank.release_reservations_and_context();
             }
         } else {
             let retained_offload = std::mem::take(&mut self.offload);
             let retained_engram = std::mem::take(&mut self.engram);
+            let retained_grammar = self.grammar_exchange.take();
             let retained = std::mem::take(&mut self.ranks);
             std::mem::forget(retained_offload);
             std::mem::forget(retained_engram);
+            std::mem::forget(retained_grammar);
             std::mem::forget(retained);
         }
     }
@@ -1293,6 +1340,7 @@ mod tests {
             ranks: Vec::new(),
             server_config: serde_json::Value::Null,
             engram: Vec::new(),
+            grammar_exchange: None,
             offload: Default::default(),
             cluster: None,
             roce: Vec::new(),
