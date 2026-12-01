@@ -680,7 +680,10 @@ per-table `prefetch_buffer` mailboxes and `--no-embedding-table-prefetch` is not
 set, each table reader snapshots next-chunk advisory row IDs before signaling
 `engram_ready` and warms the row cache between synchronous gathers, pinning
 warmed entries with a 1-bit flag until consumed or aged out after one cache
-turnover.
+turnover. Engram tables support `FP8_E4M3_E8M0` (any positive width divisible by
+32) and `NVFP4_E4M3_GLOBAL` (any positive width divisible by 16 with a positive
+finite global scale), with order-3 (16-head) or order-4 (24-head) `XOR_MODULO`
+hashing or order-3 `EOS_XOR_MODULO` GPU-mailbox hashing.
 
 ## Prefix checkpoint policy
 

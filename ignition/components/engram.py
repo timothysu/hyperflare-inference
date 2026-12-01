@@ -85,23 +85,38 @@ def _lookup_compact_fake(source, weight, scales, hashes, count, out, timings, fr
 
 
 _CANONICAL_HEADS = 24
+_SUPPORTED_CANONICAL_HEADS = (16, 24)
+_CANONICAL_ROW_BYTES = 256
+_CANONICAL_SCALE_BYTES = 8
 
 
-def _validate_staged_heads(heads: int, *, world: int | None = None) -> None:
-    if type(heads) is not int or not 1 <= heads <= _CANONICAL_HEADS or _CANONICAL_HEADS % heads != 0:
-        raise ValueError("Engram staged heads must divide 24")
+def _validate_staged_heads(
+    heads: int,
+    *,
+    world: int | None = None,
+    canonical_heads: int = _CANONICAL_HEADS,
+) -> None:
+    if type(canonical_heads) is not int or canonical_heads not in _SUPPORTED_CANONICAL_HEADS:
+        raise ValueError(f"Engram canonical heads must be one of {_SUPPORTED_CANONICAL_HEADS}")
+    if type(heads) is not int or not 1 <= heads <= canonical_heads or canonical_heads % heads != 0:
+        raise ValueError(f"Engram staged heads must divide {canonical_heads}")
     if world is not None:
         if type(world) is not int or world < 1:
             raise ValueError("Engram world size must be a positive integer")
         legal = (
-            (_CANONICAL_HEADS,)
-            if (world == 1 or _CANONICAL_HEADS % world != 0)
-            else (_CANONICAL_HEADS, _CANONICAL_HEADS // world)
+            (canonical_heads,)
+            if (world == 1 or canonical_heads % world != 0)
+            else (canonical_heads, canonical_heads // world)
         )
         if heads not in legal:
             raise ValueError(
                 f"Engram staged heads {heads} is invalid for world size {world}; expected one of {legal}"
             )
+
+
+def _validate_plane_width(value: int, name: str) -> None:
+    if type(value) is not int or value <= 0:
+        raise ValueError(f"Engram {name} must be a positive integer")
 
 
 @dataclass(frozen=True)
@@ -114,12 +129,30 @@ class EngramInputs:
     interval: int
 
     @classmethod
-    def allocate(cls, tokens, device, *, timings, interval=0, heads=24, world=None):
-        _validate_staged_heads(heads, world=world)
+    def allocate(
+        cls,
+        tokens,
+        device,
+        *,
+        timings,
+        interval=0,
+        heads=24,
+        world=None,
+        row_bytes=_CANONICAL_ROW_BYTES,
+        scale_bytes=_CANONICAL_SCALE_BYTES,
+        canonical_heads=None,
+    ):
+        if type(tokens) is not int or tokens <= 0:
+            raise ValueError("Engram staged token capacity must be a positive integer")
+        _validate_plane_width(row_bytes, "row_bytes")
+        _validate_plane_width(scale_bytes, "scale_bytes")
+        if canonical_heads is None:
+            canonical_heads = 16 if (type(heads) is int and heads == 16 and world in (None, 1)) else _CANONICAL_HEADS
+        _validate_staged_heads(heads, world=world, canonical_heads=canonical_heads)
         ready = torch.cuda.Event(external=True)
         ready.record(torch.cuda.current_stream(device))
-        return cls(torch.zeros((tokens * heads, 256), dtype=torch.uint8, device=device),
-                   torch.zeros((tokens * heads, 8), dtype=torch.uint8, device=device),
+        return cls(torch.zeros((tokens * heads, row_bytes), dtype=torch.uint8, device=device),
+                   torch.zeros((tokens * heads, scale_bytes), dtype=torch.uint8, device=device),
                    torch.full((tokens, heads), -1, dtype=torch.int64, device=device), ready, timings, interval)
 
     def buffers(self, layer):
@@ -130,12 +163,30 @@ class PreparedEngramLookup:
     def __init__(self, inputs, output, count, *, layer, token_map, geometry, session, name,
                  barrier=None, world_size=None):
         tokens = output.shape[0]
+        if inputs.hashes.ndim != 2 or inputs.hashes.dtype != torch.int64 or not inputs.hashes.is_contiguous():
+            raise ValueError("Engram lookup hashes must be contiguous [tokens, heads] int64")
         heads = inputs.hashes.shape[1]
         world = world_size if world_size is not None else getattr(getattr(barrier, "runtime", None), "world_size", None)
         _validate_staged_heads(heads, world=world)
-        if (output.ndim != 2 or output.shape[1] != heads * 256
+        if inputs.hashes.shape[0] < tokens:
+            raise ValueError("Engram lookup hashes do not cover the prepared token capacity")
+        if (inputs.weights.ndim != 2 or inputs.weights.shape[0] < tokens * heads
+                or inputs.weights.shape[1] != _CANONICAL_ROW_BYTES
+                or inputs.weights.dtype != torch.uint8 or not inputs.weights.is_contiguous()):
+            raise ValueError(
+                f"Engram lookup weights must be contiguous [>= tokens * heads, {_CANONICAL_ROW_BYTES}] uint8"
+            )
+        if (inputs.scales.ndim != 2 or inputs.scales.shape[0] < tokens * heads
+                or inputs.scales.shape[1] != _CANONICAL_SCALE_BYTES
+                or inputs.scales.dtype != torch.uint8 or not inputs.scales.is_contiguous()):
+            raise ValueError(
+                f"Engram lookup scales must be contiguous [>= tokens * heads, {_CANONICAL_SCALE_BYTES}] uint8"
+            )
+        if (output.ndim != 2 or output.shape[1] != heads * _CANONICAL_ROW_BYTES
                 or output.dtype != torch.bfloat16 or not output.is_contiguous()):
-            raise ValueError("Engram lookup output must match contiguous [tokens, heads * 256] bfloat16")
+            raise ValueError(
+                f"Engram lookup output must match contiguous [tokens, heads * {_CANONICAL_ROW_BYTES}] bfloat16"
+            )
         self.weights = inputs.weights[:tokens * heads]
         self.scales = inputs.scales[:tokens * heads]
         self.hashes = inputs.hashes[:tokens]
