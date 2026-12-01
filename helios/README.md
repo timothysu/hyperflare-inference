@@ -590,7 +590,12 @@ prompt bytes, token IDs, image conditioning, or ordinary/special-token selection
 
 The Jinja renderer records which output bytes come from the request. Every
 string and object key supplied by the request is ordinary text, and the record
-follows it through captures, namespace values and exact string operations;
+follows it through captures, namespace values and exact string operations
+(including the `str.format` subset supporting automatic `{}` positional,
+unsigned-digit `{0}` numbered, `{name}` keyword, and `{{`/`}}` escaped-brace
+placeholders while preserving ordinary-text provenance across receiver slices
+and substituted arguments, preserving substituted-argument checkpoint hints,
+and rejecting format specs, conversions, or attribute/item indexing);
 other builtins that receive request text mark their whole result ordinary. Text
 written in the template and every string in a template default, including
 strings nested in default arrays or objects, are controls unless the request
@@ -601,8 +606,8 @@ special, or that the chat template or one of its defaults names, or that the
 prepared contract names as a marker, or the placeholder text that an image
 layout lets request text spell. The server adds the contract's markers when it
 loads the core: its reasoning delimiters and terminal markers, the markers of
-the tool-call parser kind it selects (its delimiters and, for GLM, its argument
-tags), and its image feature and span tokens. The RADIO layout (the C-RADIO
+the tool-call parser kind it selects (its delimiters and, for GLM and Hy, their
+argument tags), and its image feature and span tokens. The RADIO layout (the C-RADIO
 image encoder) is the one that lets request text spell a placeholder: its
 template lets message text place `<image>` placeholders, and cores prepared for
 it declare no placeholder token ID, so the layout supplies the text. Spelled

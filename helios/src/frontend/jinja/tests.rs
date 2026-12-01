@@ -811,7 +811,7 @@ fn prepared_templates_keep_their_own_controls_for_ordinary_requests() {
 /// Prepared templates, with the control spellings each one writes for the roles, reasoning and
 /// tool calls of `prepared_context` (the markers of the recipe contracts, and the other added
 /// tokens the template emits).
-const PREPARED_TEMPLATES: [(&str, &str, &[&str]); 9] = [
+const PREPARED_TEMPLATES: [(&str, &str, &[&str]); 10] = [
     ("glm53", "chat_template", &["<|system|>", "<|user|>", "<|assistant|>", "<|observation|>", "<think>", "</think>", "<tool_call>", "</tool_call>"]),
     ("qwen38", "chat_template", &["<|im_start|>", "<|im_end|>", "<think>", "</think>", "<tool_call>", "</tool_call>"]),
     ("step5", "chat_template", &["<|im_start|>", "<|im_end|>", "<think>", "</think>", "<tool_call>", "</tool_call>"]),
@@ -821,6 +821,7 @@ const PREPARED_TEMPLATES: [(&str, &str, &[&str]); 9] = [
     ("nemotron_h", "chat_template", &["<|im_start|>", "<|im_end|>", "<think>", "</think>", "<tool_call>", "</tool_call>"]),
     ("gemma4", "chat_template.google", &["<|turn>", "<turn|>", "<|channel>", "<channel|>", "<|tool_call>", "<tool_call|>", "<|tool_response>", "<tool_response|>"]),
     ("gemma4", "chat_template.google-e2b-e4b", &["<|turn>", "<turn|>", "<|channel>", "<channel|>", "<|tool_call>", "<tool_call|>", "<|tool_response>", "<tool_response|>"]),
+    ("hy4_flash", "chat_template", &["<｜hy_start:opensource｜>", "<｜hy_middle:opensource｜>", "<｜hy_end:opensource｜>", "<think:opensource>", "</think:opensource>", "<tool_calls:opensource>", "</tool_calls:opensource>", "<tool_call:opensource>", "</tool_call:opensource>", "<arg_key:opensource>", "</arg_key:opensource>", "<arg_value:opensource>", "</arg_value:opensource>"]),
 ];
 
 /// A conversation, tools and documents in which every request string is `marker`.
@@ -840,4 +841,64 @@ fn prepared_context(marker: &str, serialized: bool) -> Json {
         {"role":"user","content":[{"type":"text","text":marker}]}],
         "tools":tools,"documents":[{"title":marker,"text":marker}],
         "bos_token":"<s>","eos_token":"</s>","add_generation_prompt":true,"preserve_thinking":true})
+}
+
+#[test]
+fn string_format_supports_positional_keyword_escapes_and_provenance() {
+    let context = json!({"tag": ":opensource", "user": "alice", "n": 42});
+    for (source, expected) in [
+        ("{{ '<think{}>'.format(tag) }}", "<think:opensource>"),
+        ("{{ '{1}-{0}'.format('a', 'b') }}", "b-a"),
+        ("{{ '{name}:{count}'.format(name=user, count=n) }}", "alice:42"),
+        ("{{ '{{literal}} {}'.format(tag) }}", "{literal} :opensource"),
+        ("{{ '{} {}'.format('x', 'y') }}", "x y"),
+    ] {
+        let compiled = CompiledTemplate::compile(source).unwrap();
+        let rendered = compiled.render(context.as_object().unwrap(), &[]).unwrap();
+        assert_eq!(rendered.text, expected, "{source}");
+    }
+    for bad in [
+        "{{ '{} {}'.format('only_one') }}",
+        "{{ '{0} {}'.format('a', 'b') }}",
+        "{{ '{missing}'.format(x=1) }}",
+        "{{ '{unclosed'.format(1) }}",
+        "{{ 'stray}'.format() }}",
+        "{{ '{:d}'.format(1) }}",
+        "{{ '{!r}'.format('x') }}",
+        "{{ '{+0}'.format('x') }}",
+    ] {
+        let compiled = CompiledTemplate::compile(bad).unwrap();
+        assert!(compiled.render(context.as_object().unwrap(), &[]).is_err(), "{bad}");
+    }
+    // Template literal parts remain non-ordinary while request-supplied arguments stay ordinary.
+    let compiled = CompiledTemplate::compile("{%- set HYTK = ':opensource' -%}{{ '<think{}>'.format(HYTK) }}{{ '[{}]'.format(user) }}").unwrap();
+    let rendered = compiled.render(context.as_object().unwrap(), &[]).unwrap();
+    assert_eq!(rendered.text, "<think:opensource>[alice]");
+    let think_end = "<think:opensource>".len();
+    assert!(!crate::frontend::overlaps_ordinary(&rendered.ordinary, 0, think_end));
+    let alice_start = rendered.text.find("alice").unwrap();
+    assert!(crate::frontend::within_ordinary(&rendered.ordinary, alice_start, alice_start + 5));
+    assert!(!crate::frontend::overlaps_ordinary(&rendered.ordinary, think_end, think_end + 1));
+
+    // Receiver formatting drops receiver checkpoint hints (matching split/strip), while whole
+    // substituted message arguments keep their checkpoint hints (matching concatenation).
+    let hinted_ctx = json!({"messages":[{"content":"a{}b"}]});
+    let receiver_formatted = CompiledTemplate::compile("{{ messages[0].content.format('x') }}")
+        .unwrap()
+        .render(hinted_ctx.as_object().unwrap(), &[(0, 1)])
+        .unwrap();
+    assert_eq!(receiver_formatted.text, "axb");
+    assert_eq!(
+        receiver_formatted.marks.iter().filter(|m| matches!(m, Mark::Hint(_))).count(),
+        0
+    );
+    let arg_formatted = CompiledTemplate::compile("{{ '<u:{}>'.format(messages[0].content) }}")
+        .unwrap()
+        .render(hinted_ctx.as_object().unwrap(), &[(0, 1)])
+        .unwrap();
+    assert_eq!(arg_formatted.text, "<u:a{}b>");
+    assert_eq!(
+        arg_formatted.marks.iter().filter(|m| matches!(m, Mark::Hint(_))).count(),
+        1
+    );
 }

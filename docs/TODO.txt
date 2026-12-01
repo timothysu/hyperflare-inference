@@ -353,3 +353,8 @@
 
 [ ] Guard or stride the 65,535 * 1024 (~64 MiB/uint8 row) gridDim.y ceiling
     in ignition/components/state.py row kernels.
+
+[ ] Load and serve a previously exported GLM or Qwen core under flare run after
+    the argument-tag parser and strict-tool grammar refactoring for
+    HyThink/HyArgumentTags to complete end-to-end parser compatibility
+    qualification beyond unit tests.
