@@ -105,6 +105,7 @@ pub(crate) fn prepare_input(
             positions,
             vision_token_indices,
             spans: Vec::new(),
+            image_ranges: Vec::new(),
         },
         conditioning,
         conditioned_inputs: vec![],
