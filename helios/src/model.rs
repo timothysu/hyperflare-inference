@@ -282,12 +282,16 @@ pub struct PromptData {
     pub positions: Vec<[i64; 3]>,
     pub vision_token_indices: Vec<i32>,
     pub spans: Vec<std::ops::Range<usize>>,
+    /// Expanded visual ranges whose structural tokens (such as row newlines) carry
+    /// `vision_token_indices == -1` without declaring atomic prefill spans.
+    pub image_ranges: Vec<std::ops::Range<usize>>,
 }
 
 impl PromptData {
     pub fn is_image_position(&self, position: usize) -> bool {
         self.vision_token_indices.get(position).is_some_and(|index| *index >= 0)
             || self.spans.iter().any(|span| span.contains(&position))
+            || self.image_ranges.iter().any(|range| range.contains(&position))
     }
 }
 
@@ -418,6 +422,10 @@ pub fn validate_prompt_data(config: &ModelConfig, tokens: &[u32], data: &PromptD
         || data.spans.windows(2).any(|p| p[0].end > p[1].start)
         || data.spans.iter().any(|s| {
             s.start >= s.end || s.end > tokens.len() || s.len() > config.limits.prefill_chunk_size
+        })
+        || data.image_ranges.windows(2).any(|p| p[0].end > p[1].start)
+        || data.image_ranges.iter().any(|r| {
+            !config.contract.vision.enabled() || r.start >= r.end || r.end > tokens.len()
         })
     {
         return Err("prompt arrays violate prepared geometry".into());
