@@ -30,6 +30,7 @@ pub(crate) mod max_side_patch_merge;
 mod qwen;
 mod radio;
 mod resize;
+mod row_newline;
 mod step;
 pub mod video;
 
@@ -339,6 +340,7 @@ pub enum ImageSettings {
     PaddedGrid {},
     AreaBudget(AreaBudgetImageSettings),
     MaxSidePatchMerge(MaxSidePatchMergeImageSettings),
+    RowNewline(RowNewlineImageSettings),
 }
 
 /// The text that stands for an image in a RADIO prompt.
@@ -367,8 +369,22 @@ impl ImageSettings {
             Self::PaddedGrid {} => ImagePreparationKind::PaddedGrid,
             Self::AreaBudget(_) => ImagePreparationKind::AreaBudget,
             Self::MaxSidePatchMerge(_) => ImagePreparationKind::MaxSidePatchMerge,
+            Self::RowNewline(_) => ImagePreparationKind::RowNewline,
         }
     }
+}
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RowNewlineImageSettings {
+    pub min_pixels: usize,
+    pub max_pixels: usize,
+    pub patch_size: usize,
+    pub merge_size: usize,
+    pub position_side: usize,
+    pub image_token_id: u32,
+    pub newline_token_id: u32,
+    pub video_token_id: u32,
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -446,6 +462,7 @@ enum Profile {
     PaddedGrid,
     AreaBudget(area_budget::Processor),
     MaxSidePatchMerge(max_side_patch_merge::Processor),
+    RowNewline(row_newline::RowNewlineProcessor),
 }
 
 impl ImageProcessor {
@@ -487,6 +504,9 @@ impl ImageProcessor {
             ImageSettings::PatchMerge(settings) => Profile::PatchMerge(patch_merge::Processor::load(settings, limits)?),
             ImageSettings::Qwen(settings) => {
                 Profile::Qwen(qwen::QwenProcessor::load(&settings, limits)?)
+            }
+            ImageSettings::RowNewline(settings) => {
+                Profile::RowNewline(row_newline::RowNewlineProcessor::load(&settings, limits)?)
             }
         };
         Ok(Self {
@@ -874,6 +894,7 @@ impl ImageProcessor {
             Profile::PaddedGrid => ImagePreparationKind::PaddedGrid,
             Profile::AreaBudget(_) => ImagePreparationKind::AreaBudget,
             Profile::MaxSidePatchMerge(_) => ImagePreparationKind::MaxSidePatchMerge,
+            Profile::RowNewline(_) => ImagePreparationKind::RowNewline,
         }
     }
 
@@ -1427,6 +1448,13 @@ impl ImageProcessor {
         Ok(image)
     }
 
+    pub(crate) fn row_newline_tokens(&self) -> Option<(u32, u32, u32)> {
+        match &self.profile {
+            Profile::RowNewline(profile) => Some(profile.tokens()),
+            _ => None,
+        }
+    }
+
     pub fn geometry(&self, width: usize, height: usize) -> Result<ImageGeometry> {
         match &self.profile {
             Profile::Qwen(profile) => profile.patches.geometry(width, height),
@@ -1441,6 +1469,7 @@ impl ImageProcessor {
             Profile::PaddedGrid => padded_grid::geometry(self.limits, width, height),
             Profile::AreaBudget(profile) => profile.geometry(width, height),
             Profile::MaxSidePatchMerge(profile) => profile.geometry(width, height),
+            Profile::RowNewline(profile) => profile.geometry(width, height),
         }
     }
     pub fn resized_rgb(&self, image: &RgbImage) -> Result<(ImageGeometry, Vec<u8>)> {
@@ -1457,6 +1486,7 @@ impl ImageProcessor {
             Profile::PaddedGrid => Err("padded-grid preparation pads with values outside RGB8; use process".into()),
             Profile::AreaBudget(profile) => profile.resized_rgb(image),
             Profile::MaxSidePatchMerge(profile) => profile.resized_rgb(image),
+            Profile::RowNewline(profile) => profile.resized_rgb(image),
         }
     }
     pub fn process(&self, images: &[RgbImage]) -> Result<ProcessedImages> {
@@ -1478,6 +1508,7 @@ impl ImageProcessor {
             Profile::PaddedGrid => padded_grid::process(self.limits, images),
             Profile::AreaBudget(profile) => profile.process(images),
             Profile::MaxSidePatchMerge(profile) => profile.process(images),
+            Profile::RowNewline(profile) => profile.process(images),
         }
     }
     pub fn expand_prompt(
@@ -1522,6 +1553,9 @@ impl ImageProcessor {
             Profile::AreaBudget(_) => {
                 Err("area-budget image expansion requires its prepared layout".into())
             }
+            Profile::RowNewline(_) => {
+                Err("row-newline image expansion requires its prepared layout".into())
+            }
         }
     }
 }
@@ -1536,7 +1570,7 @@ pub(super) fn fixed_patch_features(
         | ImagePreparationKind::DeepseekRowMajor
         | ImagePreparationKind::Moonvit
         | ImagePreparationKind::Step => Some(588),
-        ImagePreparationKind::Radio => Some(768),
+        ImagePreparationKind::Radio | ImagePreparationKind::RowNewline => Some(768),
         ImagePreparationKind::Glm => Some(1176),
         ImagePreparationKind::PaddedGrid => Some(padded_grid::FEATURES),
         ImagePreparationKind::PatchMerge
@@ -1668,6 +1702,11 @@ mod tests {
             ImageSettings::DeepseekRowMajor(DeepseekRowMajorImageSettings { min_pixels: 46656,
                 max_tokens: 1024, max_width_height_ratio: None }),
             ImageSettings::Moonvit {}, ImageSettings::Step {}, ImageSettings::Radio {},
+            ImageSettings::RowNewline(RowNewlineImageSettings {
+                min_pixels: 4096, max_pixels: 4_194_304, patch_size: 16, merge_size: 2,
+                position_side: 128, image_token_id: 120120, newline_token_id: 120121,
+                video_token_id: 120124,
+            }),
         ];
         for settings in settings {
             let limits = ImageLimits { max_patches_per_image: 65536, max_total_patches: 65536,
