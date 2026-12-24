@@ -421,3 +421,8 @@
     CPU NV12-to-RGB8 conversion plus bicubic resize latency on target hardware.
     Close when live GPU NVDEC decode, live Qwen VL `video_url` serving, and
     conversion latency measurements are recorded.
+
+[ ] Load and serve a previously exported DeepSeek Engram core under flare run
+    after the generalized Engram table width and 3-gram/4-gram hash validation
+    changes in helios/src/runtime_core/engram.rs to complete runtime-core
+    backward-compatibility qualification beyond unit tests.
