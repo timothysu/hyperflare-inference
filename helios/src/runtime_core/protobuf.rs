@@ -1874,6 +1874,11 @@ mod tests {
         assert_eq!(decoded.args_marker, "[ARGS]");
         assert_eq!(decoded.call_id_marker, "[CALL_ID]");
 
+        assert_eq!(
+            ToolParserKind::try_from(wire::ToolParser::decode(&[0x08, 11][..]).unwrap().kind)
+                .unwrap(),
+            ToolParserKind::HyArgumentTags
+        );
         assert!(ToolParserKind::try_from(wire::ToolParser::decode(&[][..]).unwrap().kind).is_err());
         let syntax: FrontendContract = serde_json::from_value(
             serde_json::to_value(wire::FrontendContract {

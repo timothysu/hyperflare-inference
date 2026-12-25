@@ -421,3 +421,8 @@
     CPU NV12-to-RGB8 conversion plus bicubic resize latency on target hardware.
     Close when live GPU NVDEC decode, live Qwen VL `video_url` serving, and
     conversion latency measurements are recorded.
+
+[ ] Load and serve a previously exported GLM or Qwen core under flare run after
+    the argument-tag parser and strict-tool grammar refactoring for
+    HyArgumentTags to complete end-to-end parser compatibility
+    qualification beyond unit tests.
