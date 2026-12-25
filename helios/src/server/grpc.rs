@@ -69,6 +69,7 @@ fn tool_parser_kind_name(kind: ToolParserKind) -> &'static str {
         ToolParserKind::TmlJson => "tml_json",
         ToolParserKind::TaggedJson => "tagged_json",
         ToolParserKind::DelimitedArgsJson => "delimited_args_json",
+        ToolParserKind::HyArgumentTags => "hy_argument_tags",
     }
 }
 
@@ -80,6 +81,7 @@ fn supports_strict_tools_dialect(kind: ToolParserKind) -> bool {
             | ToolParserKind::Dsml
             | ToolParserKind::QwenCoder
             | ToolParserKind::GlmArgumentTags
+            | ToolParserKind::HyArgumentTags
     )
 }
 

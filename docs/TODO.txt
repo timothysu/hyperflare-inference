@@ -454,3 +454,8 @@
     deployments require scaling Decode horizontally alongside multiple Prefill
     groups. Close when multi-Decode routing and Orbit group supervision are
     implemented and tested.
+
+[ ] Load and serve a previously exported GLM or Qwen core under flare run after
+    the argument-tag parser and strict-tool grammar refactoring for
+    HyArgumentTags to complete end-to-end parser compatibility
+    qualification beyond unit tests.
