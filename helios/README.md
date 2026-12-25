@@ -269,8 +269,10 @@ The `images` feature provides `frontend::images::ImageProcessor` (enabling
 remote URLs are unsupported). Typed core metadata selects preparation profile
 and layout independently across Qwen, MiMo, patch-merge, DeepSeek, DeepSeek
 row-major, MoonViT, Step, RADIO, GLM, padded-grid
-(`ImagePreparationKind::PaddedGrid`), and area-budget
-(`ImagePreparationKind::AreaBudget`).
+(`ImagePreparationKind::PaddedGrid`), area-budget
+(`ImagePreparationKind::AreaBudget`), max-side patch-merge
+(`ImagePreparationKind::MaxSidePatchMerge`), and row-newline
+(`ImagePreparationKind::RowNewline`).
 
 Decoding enforces encoded-byte and pixel limits before allocation and matches
 Pillow parity without running Pillow at serving time: baseline/progressive
