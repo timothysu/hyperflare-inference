@@ -454,3 +454,8 @@
     deployments require scaling Decode horizontally alongside multiple Prefill
     groups. Close when multi-Decode routing and Orbit group supervision are
     implemented and tested.
+
+[ ] Load and serve a previously exported DeepSeek Engram core under flare run
+    after the generalized Engram table width and 3-gram/4-gram hash validation
+    changes in helios/src/runtime_core/engram.rs to complete runtime-core
+    backward-compatibility qualification beyond unit tests.
